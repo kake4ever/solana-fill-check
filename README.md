@@ -7,7 +7,7 @@ It is read-only: it never connects a wallet or signs anything.
 Built for the Coingecko API × Superteam **Long Tail** hackathon (Trading & Financial Markets track). All code in this repository was written during the hackathon, starting 4 Dec 2026.
 
 - Live demo: https://solana-fill-check.onrender.com (free hosting: the first load after a quiet spell takes ~30 seconds)
-- Demo video: VIDEO_URL (2:19)
+- Demo video: https://youtu.be/ofpzFh7htpc (2:19)
 
 ![A memecoin trader's last 7 days: 4.69% lost to execution, $17.67 of it taken outside the pool](docs/screenshot-report.png)
 
