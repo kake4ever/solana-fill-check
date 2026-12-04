@@ -23,16 +23,26 @@ export function createRpc(urls, { timeoutMs = 15000, fetchImpl = globalThis.fetc
     }
   }
 
+  let next = 0;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Start each call on the next node (public nodes rate-limit bursts), try every node,
+  // then try them all once more after a short pause.
   async function call(method, params = []) {
+    if (!list.length) throw new Error("No Solana RPC URL configured");
     let last;
-    for (const url of list) {
-      try {
-        return await callOne(url, method, params);
-      } catch (err) {
-        last = err;
+    const start = next++ % list.length;
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await sleep(700);
+      for (let k = 0; k < list.length; k++) {
+        try {
+          return await callOne(list[(start + k) % list.length], method, params);
+        } catch (err) {
+          last = err;
+        }
       }
     }
-    throw last ?? new Error("No Solana RPC URL configured");
+    throw last;
   }
 
   return {

@@ -41,7 +41,12 @@ export function priceSwap(swap, candlesByMint, solRef) {
   const costBps = given > 0 ? (cost / given) * 10000 : null;
   // Price the swap actually got for the bought token, in USD, valuing what was given at market.
   const fillPrice = given / swap.bought.amount;
-  const insideMinuteRange = b.during ? fillPrice >= b.during.low * 0.999 && fillPrice <= b.during.high * 1.001 : null;
+  // Range check: the price the pool gave for the bought token (pool amounts, so fees taken
+  // outside the pool don't count) against that token's own high/low in the swap's minute.
+  // Only a fill more than 1% past the minute's worst price is flagged.
+  const poolFill = swap.poolAmounts ? (swap.poolAmounts.sold * a.price) / swap.poolAmounts.bought : fillPrice;
+  const rangeUsable = b.during && b.during.volume !== null && b.during.high > b.during.low;
+  const insideMinuteRange = rangeUsable ? poolFill >= b.during.low * 0.99 && poolFill <= b.during.high * 1.01 : null;
   const feeUsd = swap.feeLamports && solRef ? (swap.feeLamports / 1e9) * solRef : null;
   // Fees taken outside the pool: the wallet gave more, or got less, than the pool trade shows.
   const outside = swap.poolAmounts
@@ -153,9 +158,14 @@ export function findings(t, byDex, bySize, worst) {
     out.push("No swaps could be priced with enough confidence in this window.");
     return out;
   }
-  out.push(
-    `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet gave up ${usd(t.executionCostUsd)} to fees, price impact and slippage: ${bps(t.executionCostBps)} of volume, before ${usd(t.networkFeesUsd)} in network fees.`,
-  );
+  if (t.executionCostUsd >= 0)
+    out.push(
+      `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet gave up ${usd(t.executionCostUsd)} to fees, price impact and slippage: ${bps(t.executionCostBps)} of volume, before ${usd(t.networkFeesUsd)} in network fees.`,
+    );
+  else
+    out.push(
+      `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet filled ${usd(t.executionCostUsd)} better than the market price a minute before (${bps(-t.executionCostBps)} of volume): it tends to trade against moves, as market makers and arbitrage bots do. Network fees: ${usd(t.networkFeesUsd)}.`,
+    );
   if (t.outsidePoolCostUsd !== null && t.outsidePoolCostUsd >= 0.01 && t.executionCostUsd > 0) {
     const share = Math.min(100, Math.round((t.outsidePoolCostUsd / t.executionCostUsd) * 100));
     out.push(
@@ -178,7 +188,7 @@ export function findings(t, byDex, bySize, worst) {
       `${bad.length} swap${bad.length > 1 ? "s" : ""} lost 2% or more. The worst: ${bad[0].sold.symbol} → ${bad[0].bought.symbol}, ${usd(bad[0].costUsd)} (${bps(bad[0].costBps)}).`,
     );
   if (t.fillsOutsideMinuteRange)
-    out.push(`${t.fillsOutsideMinuteRange} fill${t.fillsOutsideMinuteRange > 1 ? "s were" : " was"} outside the token's high–low range for that minute: a sign of a stale quote or a sandwich.`);
+    out.push(`${t.fillsOutsideMinuteRange} fill${t.fillsOutsideMinuteRange > 1 ? "s were" : " was"} more than 1% past the token's high–low range for that minute: a sign of a stale quote or a sandwich.`);
   if (t.lowConfidence) out.push(`${t.lowConfidence} swap${t.lowConfidence > 1 ? "s" : ""} in thinly traded tokens had no recent market price and are left out of the totals.`);
   return out;
 }

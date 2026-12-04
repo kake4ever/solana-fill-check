@@ -1,6 +1,6 @@
 # Solana Fill Check
 
-**How much did your Solana swaps really cost?** Fill Check takes a wallet, finds its swaps, and prices every fill against the market in the minute before it, using Coingecko onchain data. It totals the hidden cost of price impact, slippage and DEX fees, shows which DEXes and trade sizes cost the most, and flags fills that landed outside that minute's high/low range.
+**How much did your Solana swaps really cost?** Fill Check takes a wallet, finds its swaps, and prices every fill against the market in the minute before it, using Coingecko onchain data. It totals the hidden cost of price impact, slippage and DEX fees, shows which DEXes and trade sizes cost the most, and separates the part that never reached the pool: fees taken on the way by trading bots, apps and tips.
 
 It is read-only: it never connects a wallet or signs anything.
 
@@ -16,6 +16,7 @@ Built for the Coingecko API × Superteam **Long Tail** hackathon (Trading & Fina
 | Question | Where |
 |---|---|
 | How much did this wallet lose to execution, in dollars and as a % of volume? | Summary cards and the first finding |
+| How much of that was taken outside the pool, by a trading bot, app fee or tip? | "Outside the pool" card |
 | Which DEX gave the worst fills? Do small trades cost more? | By DEX and By trade size tables |
 | Which swaps were the worst, and were they outside the market's range for that minute? | Every swap table, sorted findings |
 | How bad was this one swap? | Single-swap check by transaction signature |
@@ -24,10 +25,12 @@ Built for the Coingecko API × Superteam **Long Tail** hackathon (Trading & Fina
 
 For each swap:
 
-- **Market price** of each token = close of the last Coingecko 1-minute candle *before* the swap's minute (so the swap itself can't move its own reference), from the token's most liquid pool.
+- **Market price** of each token = close of the last Coingecko 1-minute candle *before* the swap's minute (so the swap itself can't move its own reference), from the token's most liquid pool. SOL is priced from the deep Orca SOL/USDC pool; USDC and USDT are valued at $1.00 (pricing them through a SOL pair adds more noise than the costs being measured).
+- **What the wallet gave and got** comes from its own balance changes in the transaction on Solana. Token-account rent is added back, since it is a refundable deposit, not a cost.
 - **Value given** = amount sold × market price of the sold token. **Value received** = amount bought × market price of the bought token.
-- **Execution cost** = value given − value received. As a share: cost ÷ value given (shown as %).
-- **Range check:** the effective price paid for the bought token is compared with that minute's Coingecko high/low. A fill above the high (when buying) is flagged.
+- **Execution cost** = value given − value received. As a share: cost ÷ value given (shown as %). A negative cost means the wallet filled better than the market a minute before, as market makers and arbitrage bots often do.
+- **Outside the pool:** Coingecko's wallet trade shows the amounts at the pool. Where the wallet gave more or got less than that, the gap was taken on the way (trading-bot fee, app fee, tip) and is reported on its own.
+- **Range check:** the price the pool gave for the bought token is compared with that minute's Coingecko high/low. A fill more than 1% past the range is flagged.
 - **Confidence:** high when the reference candle is at most 2 minutes old, medium up to 15 minutes. Older references are shown but left out of the totals, so thin tokens can't distort the result.
 - **Network fees** are read from the transaction on Solana and priced with SOL's minute candle, reported separately from execution cost.
 
@@ -39,14 +42,15 @@ Coingecko data is the market reference for every number in the report.
 
 | Coingecko endpoint | Used for |
 |---|---|
-| `/onchain/networks/solana/wallets/{address}/trades` | The wallet's swaps: pool, DEX, tokens, amounts, time and transaction hash. Coingecko's anomaly flag is honoured (flagged trades are dropped). |
-| `/onchain/networks/solana/tokens/{address}/ohlcv/minute` | 1-minute USD candles for each token in each swap (paged back with `before_timestamp`), giving the market price before each fill and the minute's high/low for the range check. SOL's candles price network fees. |
+| `/onchain/networks/solana/wallets/{address}/trades` | The wallet's swaps: pool, DEX, tokens, pool-level amounts, time and transaction hash. Coingecko's anomaly flag is honoured (flagged trades are dropped). |
+| `/onchain/networks/solana/tokens/{address}/ohlcv/minute` | 1-minute USD candles for each token in each swap (paged back with `before_timestamp`), giving the market price before each fill and the minute's high/low for the range check. Also gives each token's symbol. |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/minute?token=` | 1-minute SOL price from the Orca SOL/USDC pool, for swaps against SOL and for network fees. |
 
 Every screen, API response and Markdown report carries "Data by Coingecko API".
 
 ## How Solana is used
 
-- **On-chain confirmation:** every swap is looked up on Solana mainnet over JSON-RPC (`getTransaction`, parsed) to confirm it succeeded and to read the network fee the wallet paid.
+- **What the wallet really gave and got:** every swap is looked up on Solana mainnet over JSON-RPC (`getTransaction`, parsed). The wallet's own SOL and token balance changes, with rent added back, are the amounts priced, and the network fee it paid is read from the same transaction. The route (e.g. Jupiter → PumpSwap) comes from the programs in the transaction.
 - **Fallback swap source:** if Coingecko returns no wallet trades, swaps are read straight from the chain (`getSignaturesForAddress` + `getTransaction`), using the wallet's token balance changes and the DEX programs in the transaction (Jupiter, Raydium, Orca, Meteora, Pump.fun, PumpSwap).
 - **Single-swap check:** any transaction signature can be checked on its own; the fee payer's balance changes give the swap.
 

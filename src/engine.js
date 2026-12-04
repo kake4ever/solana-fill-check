@@ -71,7 +71,7 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
     // Confirm each swap on-chain. Where the wallet's own balance changes show the same trade,
     // use them: they include fees taken outside the pool (trading bots, apps, tips), which the
     // pool-level trade does not show. Coingecko's pool amounts are kept for the split.
-    const txs = await mapLimit(swaps, 3, (s) => (s.signature ? rpc.getTransaction(s.signature) : null));
+    const txs = await mapLimit(swaps, 2, (s) => (s.signature ? rpc.getTransaction(s.signature) : null));
     swaps = swaps.map((s, i) => {
       const tx = txs[i];
       if (!tx) {
@@ -101,7 +101,7 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
     candleErrors,
     rpcMisses,
     method:
-      "Market price = close of the last Coingecko 1-minute candle before the swap's minute, from each token's most liquid pool. Cost = value the wallet gave minus value it received at those prices, using the wallet's on-chain balance changes (token-account rent excluded, since it is refundable). The part taken outside the pool (bot, app or tip fees) is the gap between the wallet's amounts and Coingecko's pool-level trade. Swaps whose reference is more than 15 minutes old are left out of the totals.",
+      "Market price = close of the last Coingecko 1-minute candle before the swap's minute, from each token's most liquid pool. Cost = value the wallet gave minus value it received at those prices, using the wallet's on-chain balance changes (token-account rent excluded, since it is refundable). The part taken outside the pool (bot, app or tip fees) is the gap between the wallet's amounts and Coingecko's pool-level trade. SOL is priced from the Orca SOL/USDC pool; USDC and USDT at $1.00. Swaps whose reference is more than 15 minutes old are left out of the totals.",
     attribution: ATTRIBUTION,
     generatedAt: new Date(now).toISOString(),
   };

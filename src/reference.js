@@ -36,7 +36,7 @@ export function lookup(candles, t) {
   };
 }
 
-import { REFERENCE_POOLS } from "./known.js";
+import { REFERENCE_POOLS, PEGGED_USD } from "./known.js";
 
 // Candle source for a token: a fixed deep pool for SOL/USDC when the client supports it,
 // otherwise the token's own series (its most liquid pool, chosen by Coingecko).
@@ -60,6 +60,13 @@ export async function loadCandles(cg, needs, { concurrency = 4 } = {}) {
     while (i < mints.length) {
       const mint = mints[i++];
       const times = needs.get(mint);
+      if (PEGGED_USD.has(mint)) {
+        // One flat $1 candle per minute that a swap needs (the minute before, and the minute itself).
+        const flat = [];
+        for (const t of new Set(times.flatMap((x) => [minuteOf(x) - MINUTE, minuteOf(x)]))) flat.push({ t, o: 1, h: 1, l: 1, c: 1, v: null });
+        out.set(mint, flat.sort((a, b) => a.t - b.t));
+        continue;
+      }
       const newest = Math.max(...times);
       const oldest = Math.min(...times);
       let candles = [];

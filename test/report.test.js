@@ -36,11 +36,11 @@ test("priceSwap: cost is value given minus value got at market", () => {
   assert.equal(row.confidence, "high");
   assert.equal(row.networkFeeUsd, 0.0006);
   assert.equal(row.sold.symbol, "SOL");
-  // paid 60/59.4 = $1.0101 per USDC, above that minute's high of $1.005
-  assert.equal(row.insideMinuteRange, false);
-  const wide = new Map([[WSOL, flatCandles(60)], [USDC, flatCandles(1, { high: 1.02 })]]);
-  const ok = priceSwap({ signature: "s2", time: T0 + 10, sold: { mint: WSOL, amount: 1 }, bought: { mint: USDC, amount: 59.4 } }, wide, 60);
-  assert.equal(ok.insideMinuteRange, true);
+  // paid 60/59.4 = $1.0101 per USDC: above the minute's high of $1.005, but within the 1% margin
+  assert.equal(row.insideMinuteRange, true);
+  // paid 60/57 = $1.0526 per USDC: more than 1% past the high
+  const far = priceSwap({ signature: "s2", time: T0 + 10, sold: { mint: WSOL, amount: 1 }, bought: { mint: USDC, amount: 57 } }, candles, 60);
+  assert.equal(far.insideMinuteRange, false);
 });
 
 test("priceSwap flags a fill outside the minute range and stale references", () => {
