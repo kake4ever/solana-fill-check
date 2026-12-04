@@ -72,6 +72,11 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
     // use them: they include fees taken outside the pool (trading bots, apps, tips), which the
     // pool-level trade does not show. Coingecko's pool amounts are kept for the split.
     const txs = await mapLimit(swaps, 2, (s) => (s.signature ? rpc.getTransaction(s.signature) : null));
+    // A transaction with several pool legs (routes, arbitrage) shows only the net result in the
+    // wallet's balances, so its legs keep Coingecko's pool amounts.
+    const legs = new Map();
+    for (const s of swaps) legs.set(s.signature, (legs.get(s.signature) ?? 0) + 1);
+    const close = (a, b) => a > 0 && b > 0 && Math.abs(a / b - 1) <= 0.1;
     swaps = swaps.map((s, i) => {
       const tx = txs[i];
       if (!tx) {
@@ -81,7 +86,14 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
       const f = feeFromTransaction(tx);
       const oc = swapFromTransaction(tx, wallet, s.signature);
       const base = { ...s, onchainOk: f.ok, feeLamports: oc ? oc.feeLamports : f.feeLamports };
-      if (oc && oc.sold.mint === s.sold.mint && oc.bought.mint === s.bought.mint) {
+      const sameTrade =
+        oc &&
+        legs.get(s.signature) === 1 &&
+        oc.sold.mint === s.sold.mint &&
+        oc.bought.mint === s.bought.mint &&
+        close(oc.sold.amount, s.sold.amount) &&
+        close(oc.bought.amount, s.bought.amount);
+      if (sameTrade) {
         return {
           ...base,
           poolAmounts: { sold: s.sold.amount, bought: s.bought.amount },

@@ -101,3 +101,16 @@ test("SOL is priced from the reference pool when the client supports it", async 
   assert.ok(poolCalls > 0);
   assert.equal(r.swaps[0].marketPrice.sold, 61);
 });
+
+test("multi-leg transactions keep Coingecko's pool amounts", async () => {
+  // Pool leg: 15 SOL -> 900 USDC. Wallet net (arbitrage): 1 SOL -> 59.4 USDC. Not the same trade.
+  const t = [cgTrade({ sig: "arb", time: T0 + 5, fromMint: WSOL, fromAmt: 15, toMint: USDC, toAmt: 900, dex: "orca" })].map(normalizeWalletTrade);
+  const r = await buildReport(WALLET, { days: 7 }, {
+    cg: fakeCg({ trades: t, candles }),
+    rpc: fakeRpc({ arb: solToUsdcTx({ time: T0 + 5, usdcGot: 59.4 }) }),
+    now: (T0 + 3600) * 1000,
+  });
+  assert.equal(r.swaps[0].sold.amount, 15);
+  assert.equal(r.swaps[0].outsidePoolCostUsd, null);
+  assert.equal(r.swaps[0].costUsd, 0);
+});
