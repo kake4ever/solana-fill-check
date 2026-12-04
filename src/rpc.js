@@ -48,7 +48,7 @@ export function createRpc(urls, { timeoutMs = 15000, fetchImpl = globalThis.fetc
   return {
     call,
     getTransaction: (sig) =>
-      call("getTransaction", [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]),
+      call("getTransaction", [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" }]),
     getSignaturesForAddress: (addr, limit = 100, before) =>
       call("getSignaturesForAddress", [addr, { limit, commitment: "confirmed", ...(before ? { before } : {}) }]),
   };
