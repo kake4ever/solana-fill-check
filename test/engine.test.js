@@ -67,7 +67,9 @@ test("server validates input and serves reports", async () => {
     const body = await ok.json();
     assert.equal(body.wallet, WALLET);
     assert.equal((await fetch(`${base}/api/report/${WALLET}?days=7`)).status, 200);
-    assert.equal((await fetch(`${base}/api/report/${WALLET}?days=3`)).status, 429);
+    // the repeat above was served from cache and not counted
+    assert.equal((await fetch(`${base}/api/report/${WALLET}?days=3`)).status, 200);
+    assert.equal((await fetch(`${base}/api/report/${WALLET}?days=1`)).status, 429);
     const llms = await (await fetch(`${base}/llms.txt`)).text();
     assert.match(llms, /Data by Coingecko API/);
   } finally {

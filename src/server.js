@@ -17,9 +17,13 @@ export function createApp(config = loadConfig(), deps = {}) {
 
   const cache = new Map();
   const hits = new Map();
-  const cached = async (key, fn) => {
+  const fresh = (key) => {
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < config.cacheMinutes * 60000) return hit.value;
+    return hit && Date.now() - hit.at < config.cacheMinutes * 60000 ? hit : null;
+  };
+  const cached = async (key, fn) => {
+    const hit = fresh(key);
+    if (hit) return hit.value;
     const value = await fn();
     cache.set(key, { at: Date.now(), value });
     if (cache.size > 500) cache.delete(cache.keys().next().value);
@@ -50,9 +54,10 @@ export function createApp(config = loadConfig(), deps = {}) {
     if (!ADDRESS_RE.test(wallet)) return res.status(400).json({ error: "Not a valid Solana address." });
     const days = Math.max(1, Math.min(30, Number(req.query.days ?? 7) || 7));
     const max = Math.max(1, Math.min(config.maxSwaps, Number(req.query.max ?? 40) || 40));
-    if (needKey(res) || limited(req, res)) return;
+    const key = `r|${wallet}|${days}|${max}`;
+    if (needKey(res) || (!fresh(key) && limited(req, res))) return;
     try {
-      const report = await cached(`r|${wallet}|${days}|${max}`, () => buildReport(wallet, { days, max }, { cg, rpc }));
+      const report = await cached(key, () => buildReport(wallet, { days, max }, { cg, rpc }));
       res.json(report);
     } catch (err) {
       res.status(502).json({ error: `Could not build the report: ${err.message}`, attribution: ATTRIBUTION });
@@ -62,7 +67,7 @@ export function createApp(config = loadConfig(), deps = {}) {
   app.get("/api/swap/:signature", async (req, res) => {
     const sig = req.params.signature;
     if (!SIGNATURE_RE.test(sig)) return res.status(400).json({ error: "Not a valid transaction signature." });
-    if (needKey(res) || limited(req, res)) return;
+    if (needKey(res) || (!fresh(`s|${sig}`) && limited(req, res))) return;
     try {
       const out = await cached(`s|${sig}`, () => checkSwap(sig, { cg, rpc }));
       if (!out.found) return res.status(404).json({ error: "Transaction not found on Solana mainnet." });
