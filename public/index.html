@@ -126,7 +126,11 @@ function render(r) {
       ? card("Better than market", usd(-t.executionCostUsd), `${bps(-t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, "good")
       : card("Hidden cost", usd(t.executionCostUsd), `${bps(t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, tone(t.executionCostBps))) +
     card("Median swap", bps(t.medianCostBps), "cost vs market minute before", tone(t.medianCostBps)) +
-    (t.outsidePoolCostUsd != null ? card("Outside the pool", usd(t.outsidePoolCostUsd), "bot, app or tip fees: gap between your wallet and the pool trade", t.outsidePoolCostUsd > 0.01 ? "warn" : "") : "") +
+    (t.outsidePoolCostUsd != null
+      ? (Math.abs(t.outsidePoolCostUsd) <= Math.max(0.01, (t.volumeUsd || 0) * 0.0005)
+          ? card("Outside the pool", "≈ $0", "no bot, app or tip fees between the wallet and the pool")
+          : card("Outside the pool", usd(t.outsidePoolCostUsd), "bot, app or tip fees: gap between your wallet and the pool trade", t.outsidePoolCostUsd > 0 ? "warn" : ""))
+      : "") +
     card("Network fees", usd(t.networkFeesUsd), "paid in SOL, read on-chain") +
     card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence + (t.volatileMinutes || 0)} left out (no recent price or volatile minute)`) +
     card("Outside range", String(t.fillsOutsideMinuteRange), "past the minute's high/low by 1%+", t.fillsOutsideMinuteRange ? "warn" : "");
