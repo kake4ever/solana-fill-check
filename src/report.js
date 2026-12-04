@@ -6,7 +6,9 @@
 // Network fees are added separately from the on-chain transaction.
 
 import { lookup } from "./reference.js";
-import { symbolOf, WSOL } from "./known.js";
+import { symbolOf, WSOL, USDC, USDT } from "./known.js";
+
+const BASES = new Set([WSOL, USDC, USDT]);
 
 export const CONFIDENCE = { high: 2, medium: 15 }; // max stale minutes for each level
 // When a token's price swings more than this within the swap's own minute, the market move
@@ -44,12 +46,16 @@ export function priceSwap(swap, candlesByMint, solRef) {
   const costBps = given > 0 ? (cost / given) * 10000 : null;
   // Price the swap actually got for the bought token, in USD, valuing what was given at market.
   const fillPrice = given / swap.bought.amount;
-  // Range check: the price the pool gave for the bought token (pool amounts, so fees taken
-  // outside the pool don't count) against that token's own high/low in the swap's minute.
-  // Only a fill more than 1% past the minute's worst price is flagged.
-  const poolFill = swap.poolAmounts ? (swap.poolAmounts.sold * a.price) / swap.poolAmounts.bought : fillPrice;
-  const rangeUsable = b.during && b.during.volume !== null && b.during.high > b.during.low;
-  const insideMinuteRange = rangeUsable ? poolFill >= b.during.low * 0.99 && poolFill <= b.during.high * 1.01 : null;
+  // Range check on the traded asset (the side that isn't SOL or a stablecoin): the price the pool
+  // gave for it, valuing the other side at market, against the asset's own high/low in the swap's
+  // minute. Pool amounts are used, so fees taken outside the pool don't count. Only a fill more
+  // than 1% past the minute's range is flagged.
+  const pool = swap.poolAmounts ?? { sold: swap.sold.amount, bought: swap.bought.amount };
+  const sellingAsset = BASES.has(swap.bought.mint) && !BASES.has(swap.sold.mint);
+  const asset = sellingAsset ? a : b;
+  const assetFill = sellingAsset ? (pool.bought * b.price) / pool.sold : (pool.sold * a.price) / pool.bought;
+  const rangeUsable = asset.during && asset.during.volume !== null && asset.during.high > asset.during.low;
+  const insideMinuteRange = rangeUsable ? assetFill >= asset.during.low * 0.99 && assetFill <= asset.during.high * 1.01 : null;
   const swing = (r) => (r && r.low > 0 ? r.high / r.low - 1 : 0);
   const volatileMinute = Math.max(swing(a.during), swing(b.during)) > VOLATILE_RANGE;
   const feeUsd = swap.feeLamports && solRef ? (swap.feeLamports / 1e9) * solRef : null;
@@ -71,6 +77,7 @@ export function priceSwap(swap, candlesByMint, solRef) {
     },
     fillPriceUsd: fillPrice,
     boughtMinuteRange: b.during ? { low: b.during.low, high: b.during.high } : null,
+    rangeCheck: rangeUsable ? { token: sellingAsset ? "sold" : "bought", fillPriceUsd: assetFill, low: asset.during.low, high: asset.during.high } : null,
     insideMinuteRange,
     staleMinutes: Math.max(a.staleMinutes, b.staleMinutes),
     volatileMinute,

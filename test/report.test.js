@@ -91,3 +91,14 @@ test("a swap in a minute that swung more than 10% is listed but not totalled", (
   assert.equal(r.totals.swapsCounted, 0);
   assert.equal(r.totals.volatileMinutes, 1);
 });
+
+test("range check on a sell looks at the token sold, not at SOL", () => {
+  const candles = new Map([
+    [WSOL, flatCandles(60)],
+    [BONK, flatCandles(0.00002, { low: 0.98, high: 1.02 })],
+  ]);
+  // Sell 5M BONK ($100 at market) for 1.65 SOL ($99): implied BONK price 0.0000198, inside its range.
+  const row = priceSwap({ signature: "s", time: T0 + 5, sold: { mint: BONK, amount: 5_000_000 }, bought: { mint: WSOL, amount: 1.65 } }, candles, 60);
+  assert.equal(row.rangeCheck.token, "sold");
+  assert.equal(row.insideMinuteRange, true);
+});
