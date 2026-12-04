@@ -4,6 +4,13 @@ export const WSOL = "So11111111111111111111111111111111111111112";
 export const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 
+// SOL and USDC trade every second, but Coingecko's token-level minute series for them can be
+// sparse. Price them from a deep SOL/USDC pool instead (Orca Whirlpool, then Raydium CLMM).
+export const REFERENCE_POOLS = {
+  [WSOL]: ["Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", "3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv"],
+  [USDC]: ["Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", "3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv"],
+};
+
 export const SYMBOLS = { [WSOL]: "SOL", [USDC]: "USDC", [USDT]: "USDT" };
 
 export const DEX_PROGRAMS = {

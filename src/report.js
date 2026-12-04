@@ -122,7 +122,7 @@ export function summarize(rows, { wallet, windowDays, source }) {
     executionCostUsd: round(cost),
     executionCostBps: volume ? round((cost / volume) * 10000, 1) : null,
     medianCostBps: round(median(counted.map((r) => r.costBps)), 1),
-    networkFeesUsd: round(fees, 2),
+    networkFeesUsd: round(fees, 4),
     fillsOutsideMinuteRange: outside,
     outsidePoolCostUsd: withPool.length ? round(outsidePool) : null,
     swapsWithPoolSplit: withPool.length,
@@ -140,7 +140,11 @@ export function summarize(rows, { wallet, windowDays, source }) {
   };
 }
 
-const usd = (v) => `$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+const usd = (v) => {
+  const a = Math.abs(v);
+  if (a > 0 && a < 0.01) return `$${a.toPrecision(2)}`;
+  return `$${a.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+};
 const bps = (v) => `${v.toFixed(0)} bps (${(v / 100).toFixed(2)}%)`;
 
 export function findings(t, byDex, bySize, worst) {

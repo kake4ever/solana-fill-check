@@ -89,3 +89,15 @@ test("buildReport uses the wallet's on-chain amounts and splits fees taken outsi
   assert.equal(r.totals.outsidePoolCostUsd, 0.6);
   assert.ok(r.findings.some((f) => f.includes("never reached the pool")));
 });
+
+test("SOL is priced from the reference pool when the client supports it", async () => {
+  const cg = fakeCg({ trades, candles });
+  let poolCalls = 0;
+  cg.poolMinuteCandles = async (pool, mint, { beforeSec }) => {
+    poolCalls++;
+    return { candles: flatCandles(61).filter((c) => c.t < beforeSec).slice(-1000), base: { symbol: mint === WSOL ? "SOL" : "USDC" } };
+  };
+  const r = await buildReport(WALLET, { days: 7 }, { cg, rpc: fakeRpc(), now: (T0 + 3600) * 1000 });
+  assert.ok(poolCalls > 0);
+  assert.equal(r.swaps[0].marketPrice.sold, 61);
+});

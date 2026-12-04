@@ -85,7 +85,7 @@ footer a,td a{color:var(--accent)}
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const usd = (n) => n == null ? "–" : (Math.abs(n) >= 1000 ? "$" + Math.round(n).toLocaleString() : "$" + n.toFixed(2));
+const usd = (n) => n == null ? "–" : (Math.abs(n) >= 1000 ? "$" + Math.round(n).toLocaleString() : (Math.abs(n) > 0 && Math.abs(n) < 0.01) ? "$" + n.toPrecision(2) : "$" + n.toFixed(2));
 const bps = (n) => n == null ? "–" : (n / 100).toFixed(2) + "%";
 const tone = (b) => b == null ? "muted" : b >= 200 ? "bad" : b >= 50 ? "warn" : "good";
 const short = (s) => s ? s.slice(0, 4) + "…" + s.slice(-4) : "";

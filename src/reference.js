@@ -36,6 +36,18 @@ export function lookup(candles, t) {
   };
 }
 
+import { REFERENCE_POOLS } from "./known.js";
+
+// Candle source for a token: a fixed deep pool for SOL/USDC when the client supports it,
+// otherwise the token's own series (its most liquid pool, chosen by Coingecko).
+function sourcesFor(cg, mint) {
+  const pools = cg.poolMinuteCandles ? REFERENCE_POOLS[mint] ?? [] : [];
+  return [
+    ...pools.map((pool) => ({ label: `pool ${pool}`, fetch: (opts) => cg.poolMinuteCandles(pool, mint, opts) })),
+    { label: "token", fetch: (opts) => cg.tokenMinuteCandles(mint, opts) },
+  ];
+}
+
 // Fetch enough candles for every token to price every time it traded.
 // `needs` is Map<mint, number[] of unix seconds>. Returns Map<mint, candles[]>.
 export async function loadCandles(cg, needs, { concurrency = 4 } = {}) {
@@ -51,17 +63,28 @@ export async function loadCandles(cg, needs, { concurrency = 4 } = {}) {
       const newest = Math.max(...times);
       const oldest = Math.min(...times);
       let candles = [];
-      let before = minuteOf(newest) + MINUTE;
+      let lastErr = null;
       try {
-        for (let w = 0; w < MAX_WINDOWS_PER_TOKEN; w++) {
-          const { candles: batch, base } = await cg.tokenMinuteCandles(mint, { beforeSec: before });
-          if (base?.symbol && !symbols.has(mint)) symbols.set(mint, base.symbol);
-          if (!batch.length) break;
-          candles = batch.concat(candles);
-          // Need a candle strictly before the oldest swap's minute.
-          if (batch[0].t < minuteOf(oldest)) break;
-          before = batch[0].t;
+        for (const src of sourcesFor(cg, mint)) {
+          candles = [];
+          let before = minuteOf(newest) + MINUTE;
+          try {
+            for (let w = 0; w < MAX_WINDOWS_PER_TOKEN; w++) {
+              const { candles: batch, base } = await src.fetch({ beforeSec: before });
+              if (base?.symbol && !symbols.has(mint)) symbols.set(mint, base.symbol);
+              if (!batch.length) break;
+              candles = batch.concat(candles);
+              // Need a candle strictly before the oldest swap's minute.
+              if (batch[0].t < minuteOf(oldest)) break;
+              before = batch[0].t;
+            }
+          } catch (err) {
+            lastErr = err;
+            candles = [];
+          }
+          if (candles.length) break;
         }
+        if (!candles.length && lastErr) throw lastErr;
         // de-duplicate by time
         const seen = new Set();
         out.set(

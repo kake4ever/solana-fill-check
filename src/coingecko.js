@@ -67,7 +67,24 @@ export function createCoingecko(config, fetchImpl = globalThis.fetch) {
     };
   }
 
-  return { walletTrades, tokenMinuteCandles, callCount: () => calls };
+  // Minute candles for one side of a specific pool, priced in USD.
+  async function poolMinuteCandles(pool, tokenAddress, { beforeSec, limit = 1000 } = {}) {
+    const q = new URLSearchParams({ aggregate: "1", limit: String(limit), currency: "usd", token: tokenAddress });
+    if (beforeSec) q.set("before_timestamp", String(beforeSec));
+    const body = await get(`/onchain/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/minute?${q}`);
+    const list = body?.data?.attributes?.ohlcv_list ?? [];
+    const meta = body?.meta ?? {};
+    const side = meta.base?.address === tokenAddress ? meta.base : meta.quote?.address === tokenAddress ? meta.quote : null;
+    return {
+      candles: list
+        .map((r) => ({ t: Number(r[0]), o: num(r[1]), h: num(r[2]), l: num(r[3]), c: num(r[4]), v: num(r[5]) }))
+        .filter((c) => Number.isFinite(c.t) && c.c !== null)
+        .sort((a, b) => a.t - b.t),
+      base: side,
+    };
+  }
+
+  return { walletTrades, tokenMinuteCandles, poolMinuteCandles, callCount: () => calls };
 }
 
 // Coingecko trade: the trader gives `from_token` and receives `to_token`.
