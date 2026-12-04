@@ -9,6 +9,9 @@ import { lookup } from "./reference.js";
 import { symbolOf, WSOL } from "./known.js";
 
 export const CONFIDENCE = { high: 2, medium: 15 }; // max stale minutes for each level
+// When a token's price swings more than this within the swap's own minute, the market move
+// can't be told apart from the cost of the fill, so the swap is shown but not totalled.
+export const VOLATILE_RANGE = 0.1;
 
 function confidence(a, b) {
   const worst = Math.max(a.staleMinutes, b.staleMinutes);
@@ -47,6 +50,8 @@ export function priceSwap(swap, candlesByMint, solRef) {
   const poolFill = swap.poolAmounts ? (swap.poolAmounts.sold * a.price) / swap.poolAmounts.bought : fillPrice;
   const rangeUsable = b.during && b.during.volume !== null && b.during.high > b.during.low;
   const insideMinuteRange = rangeUsable ? poolFill >= b.during.low * 0.99 && poolFill <= b.during.high * 1.01 : null;
+  const swing = (r) => (r && r.low > 0 ? r.high / r.low - 1 : 0);
+  const volatileMinute = Math.max(swing(a.during), swing(b.during)) > VOLATILE_RANGE;
   const feeUsd = swap.feeLamports && solRef ? (swap.feeLamports / 1e9) * solRef : null;
   // Fees taken outside the pool: the wallet gave more, or got less, than the pool trade shows.
   const outside = swap.poolAmounts
@@ -68,6 +73,7 @@ export function priceSwap(swap, candlesByMint, solRef) {
     boughtMinuteRange: b.during ? { low: b.during.low, high: b.during.high } : null,
     insideMinuteRange,
     staleMinutes: Math.max(a.staleMinutes, b.staleMinutes),
+    volatileMinute,
     confidence: confidence(a, b),
     outsidePoolCostUsd: round(outside),
     poolAmounts: swap.poolAmounts ?? null,
@@ -108,11 +114,13 @@ function group(rows, keyFn) {
 
 export function summarize(rows, { wallet, windowDays, source }) {
   const priced = rows.filter((r) => r.priced);
-  const counted = priced.filter((r) => r.confidence !== "low");
+  const referenced = priced.filter((r) => r.confidence !== "low");
+  const counted = referenced.filter((r) => !r.volatileMinute);
   const volume = counted.reduce((s, r) => s + r.valueGivenUsd, 0);
   const cost = counted.reduce((s, r) => s + r.costUsd, 0);
   const fees = priced.reduce((s, r) => s + (r.networkFeeUsd ?? 0), 0);
-  const withPool = counted.filter((r) => r.outsidePoolCostUsd !== null && r.outsidePoolCostUsd !== undefined);
+  // Fees taken outside the pool don't depend on where the market went, so volatile minutes count here.
+  const withPool = referenced.filter((r) => r.outsidePoolCostUsd !== null && r.outsidePoolCostUsd !== undefined);
   const outsidePool = withPool.reduce((s, r) => s + r.outsidePoolCostUsd, 0);
   const worst = [...counted].sort((x, y) => y.costUsd - x.costUsd).slice(0, 5);
   const byDex = group(counted, (r) => r.dex);
@@ -122,7 +130,8 @@ export function summarize(rows, { wallet, windowDays, source }) {
     swapsFound: rows.length,
     swapsPriced: priced.length,
     swapsCounted: counted.length,
-    lowConfidence: priced.length - counted.length,
+    lowConfidence: priced.length - referenced.length,
+    volatileMinutes: referenced.length - counted.length,
     volumeUsd: round(volume),
     executionCostUsd: round(cost),
     executionCostBps: volume ? round((cost / volume) * 10000, 1) : null,
@@ -166,10 +175,9 @@ export function findings(t, byDex, bySize, worst) {
     out.push(
       `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet filled ${usd(t.executionCostUsd)} better than the market price a minute before (${bps(-t.executionCostBps)} of volume): it tends to trade against moves, as market makers and arbitrage bots do. Network fees: ${usd(t.networkFeesUsd)}.`,
     );
-  if (t.outsidePoolCostUsd !== null && t.outsidePoolCostUsd >= 0.01 && t.executionCostUsd > 0) {
-    const share = Math.min(100, Math.round((t.outsidePoolCostUsd / t.executionCostUsd) * 100));
+  if (t.outsidePoolCostUsd !== null && t.outsidePoolCostUsd >= 0.01) {
     out.push(
-      `${usd(t.outsidePoolCostUsd)} of that (${share}%) never reached the pool: it was taken on the way, by a trading bot, app fee or tip, on top of the pool's own price.`,
+      `${usd(t.outsidePoolCostUsd)} never reached the pool across ${t.swapsWithPoolSplit} swap${t.swapsWithPoolSplit > 1 ? "s" : ""}: it was taken on the way, by a trading bot, app fee or tip, on top of the pool's own price.`,
     );
   }
   const dexes = byDex.filter((d) => d.swaps >= 2 && d.costBps !== null);
@@ -189,6 +197,10 @@ export function findings(t, byDex, bySize, worst) {
     );
   if (t.fillsOutsideMinuteRange)
     out.push(`${t.fillsOutsideMinuteRange} fill${t.fillsOutsideMinuteRange > 1 ? "s were" : " was"} more than 1% past the token's high–low range for that minute: a sign of a stale quote or a sandwich.`);
+  if (t.volatileMinutes)
+    out.push(
+      `${t.volatileMinutes} swap${t.volatileMinutes > 1 ? "s" : ""} happened in a minute when the token's price swung more than 10%: the move can't be told apart from the cost of the fill, so ${t.volatileMinutes > 1 ? "they are" : "it is"} listed but not in the totals.`,
+    );
   if (t.lowConfidence) out.push(`${t.lowConfidence} swap${t.lowConfidence > 1 ? "s" : ""} in thinly traded tokens had no recent market price and are left out of the totals.`);
   return out;
 }

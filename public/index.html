@@ -116,7 +116,7 @@ function swapRow(r) {
   return `<tr><td>${when}</td><td>${amt(r.sold.amount)} ${esc(r.sold.symbol)} → ${amt(r.bought.amount)} ${esc(r.bought.symbol)}</td><td>${esc(r.dex)}${r.route && r.route !== r.dex ? `<div class="muted" style="font-size:12px">${esc(r.route)}</div>` : ""}</td>
     <td class="n">${usd(r.valueGivenUsd)}</td><td class="n">${usd(r.valueGotUsd)}</td>
     <td class="n ${tone(r.costBps)}">${usd(r.costUsd)} (${bps(r.costBps)})${r.outsidePoolCostUsd > 0.005 ? `<div class="muted" style="font-size:12px">${usd(r.outsidePoolCostUsd)} outside pool</div>` : ""}</td>
-    <td>${range} <span class="pill">${r.confidence}</span></td><td>${link}</td></tr>`;
+    <td>${range} <span class="pill">${r.confidence}</span>${r.volatileMinute ? ` <span class="pill warn">volatile minute</span>` : ""}</td><td>${link}</td></tr>`;
 }
 
 function render(r) {
@@ -128,10 +128,11 @@ function render(r) {
     card("Median swap", bps(t.medianCostBps), "cost vs market minute before", tone(t.medianCostBps)) +
     (t.outsidePoolCostUsd != null ? card("Outside the pool", usd(t.outsidePoolCostUsd), "bot, app or tip fees: gap between your wallet and the pool trade", t.outsidePoolCostUsd > 0.01 ? "warn" : "") : "") +
     card("Network fees", usd(t.networkFeesUsd), "paid in SOL, read on-chain") +
-    card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence} low-confidence left out`) +
+    card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence + (t.volatileMinutes || 0)} left out (no recent price or volatile minute)`) +
     card("Outside range", String(t.fillsOutsideMinuteRange), "fills more than 1% past the minute's high/low", t.fillsOutsideMinuteRange ? "warn" : "");
   $("source").innerHTML = `<p class="muted" style="font-size:13px;margin:10px 0 0">Swaps from ${r.swapSource === "coingecko" ? "Coingecko wallet trades, confirmed on Solana" : "Solana RPC (transaction parsing)"} · window ${r.windowDays} day(s) · ${esc(r.wallet)}</p>` +
-    (r.sourceNote ? `<div class="note">${esc(r.sourceNote)}</div>` : "");
+    (r.sourceNote ? `<div class="note">${esc(r.sourceNote)}</div>` : "") +
+    (r.rpcMisses ? `<div class="note">${r.rpcMisses} swap(s) could not be read on Solana just now (public RPC busy), so they use Coingecko's pool amounts and have no on-chain fee split.</div>` : "");
   $("findings").innerHTML = r.findings.length ? r.findings.map((f) => `<li>${esc(f)}</li>`).join("") : "<li class='muted'>No swaps found in this window.</li>";
   groupTable($("byDex"), r.byDex, "DEX");
   groupTable($("bySize"), r.bySize, "Size");

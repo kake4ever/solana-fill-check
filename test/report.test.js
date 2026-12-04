@@ -79,3 +79,15 @@ test("summarize: totals exclude low-confidence rows and findings name the worst 
   assert.ok(r.findings.some((f) => f.includes("lost 2% or more")));
   assert.ok(r.findings.some((f) => f.includes("left out of the totals")));
 });
+
+test("a swap in a minute that swung more than 10% is listed but not totalled", () => {
+  const candles = new Map([
+    [USDC, flatCandles(1)],
+    [BONK, flatCandles(0.00002, { low: 0.9, high: 1.2 })],
+  ]);
+  const row = priceSwap({ signature: "v", time: T0, sold: { mint: USDC, amount: 100 }, bought: { mint: BONK, amount: 4_000_000 } }, candles, null);
+  assert.equal(row.volatileMinute, true);
+  const r = summarize([row], { wallet: "W", windowDays: 7, source: "coingecko" });
+  assert.equal(r.totals.swapsCounted, 0);
+  assert.equal(r.totals.volatileMinutes, 1);
+});
