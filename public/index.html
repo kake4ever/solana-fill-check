@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana Fill Check</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--good:#3fb950;--warn:#d29922;--bad:#f85149;--accent:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 64px}
+h1{margin:0 0 4px;font-size:26px}
+h2{font-size:17px;margin:28px 0 10px}
+.sub{color:var(--muted);margin:0 0 20px}
+form{display:flex;gap:8px;flex-wrap:wrap}
+input,select,button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:10px 12px}
+input{flex:1 1 360px;min-width:0}
+button{background:var(--accent);color:#04111f;border:0;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+.examples{margin-top:8px;color:var(--muted);font-size:13px}
+.examples a{color:var(--accent);cursor:pointer;margin-right:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card .k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.card .v{font-size:24px;font-weight:700;margin-top:2px}
+.card .s{color:var(--muted);font-size:12px}
+ul.find{padding-left:20px;margin:0}
+ul.find li{margin:4px 0}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:600;background:var(--panel)}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.bad{color:var(--bad)}.warn{color:var(--warn)}.good{color:var(--good)}.muted{color:var(--muted)}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11.5px;border:1px solid var(--line)}
+.bar{height:8px;background:var(--line);border-radius:4px;min-width:80px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--warn)}
+.note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;padding:10px 12px;margin-top:14px;font-size:13.5px}
+.err{border-left-color:var(--bad)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+footer{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+footer a,td a{color:var(--accent)}
+#out[hidden],#loading[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Solana Fill Check</h1>
+  <p class="sub">How much did your swaps really cost? Each swap is priced against the market in the minute before it, using Coingecko onchain data, and the hidden cost of slippage, price impact and fees is totalled. Read-only: nothing is signed.</p>
+
+  <form id="f">
+    <input id="wallet" placeholder="Solana wallet address" autocomplete="off" spellcheck="false" required>
+    <select id="days" aria-label="Window">
+      <option value="1">Last 24 hours</option>
+      <option value="7" selected>Last 7 days</option>
+      <option value="30">Last 30 days</option>
+    </select>
+    <button id="go" type="submit">Check my fills</button>
+  </form>
+  <div class="examples">Or check one swap: <input id="sig" placeholder="transaction signature" style="padding:4px 8px;font-size:13px;width:340px;max-width:100%"> <a id="sigGo">check swap</a></div>
+
+  <div id="loading" class="note" hidden>Reading swaps and minute candles… this takes 10–40 seconds for a busy wallet.</div>
+  <div id="error" class="note err" hidden></div>
+
+  <section id="out" hidden>
+    <div class="cards" id="cards"></div>
+    <div id="source"></div>
+    <h2>What stands out</h2>
+    <ul class="find" id="findings"></ul>
+    <div class="grid2">
+      <div><h2>By DEX</h2><div class="tablewrap"><table id="byDex"></table></div></div>
+      <div><h2>By trade size</h2><div class="tablewrap"><table id="bySize"></table></div></div>
+    </div>
+    <h2>Every swap</h2>
+    <div class="tablewrap"><table id="swaps"></table></div>
+    <p class="muted" id="method" style="font-size:13px;margin-top:10px"></p>
+  </section>
+
+  <footer>
+    <strong>Data by Coingecko API</strong> (onchain wallet trades and 1-minute OHLCV) · Solana mainnet RPC for transactions and network fees ·
+    <a href="/llms.txt">API for agents</a> · Not financial advice.
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const usd = (n) => n == null ? "–" : (Math.abs(n) >= 1000 ? "$" + Math.round(n).toLocaleString() : "$" + n.toFixed(2));
+const bps = (n) => n == null ? "–" : (n / 100).toFixed(2) + "%";
+const tone = (b) => b == null ? "muted" : b >= 200 ? "bad" : b >= 50 ? "warn" : "good";
+const short = (s) => s ? s.slice(0, 4) + "…" + s.slice(-4) : "";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const amt = (n) => n == null ? "" : n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n.toPrecision(4);
+
+function card(k, v, s, cls = "") { return `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`; }
+
+function groupTable(el, rows, label) {
+  const max = Math.max(1, ...rows.map((r) => r.costBps ?? 0));
+  el.innerHTML = `<tr><th>${label}</th><th class="n">Swaps</th><th class="n">Volume</th><th class="n">Cost</th><th>Cost %</th></tr>` +
+    (rows.length ? rows.map((r) => `<tr><td>${esc(r.key)}</td><td class="n">${r.swaps}</td><td class="n">${usd(r.volumeUsd)}</td><td class="n">${usd(r.costUsd)}</td>
+      <td><span class="${tone(r.costBps)}">${bps(r.costBps)}</span><div class="bar"><i style="width:${Math.max(2, ((r.costBps ?? 0) / max) * 100)}%"></i></div></td></tr>`).join("")
+      : `<tr><td colspan="5" class="muted">No priced swaps.</td></tr>`);
+}
+
+function swapRow(r) {
+  const when = r.time ? new Date(r.time * 1000).toISOString().replace("T", " ").slice(0, 16) : "";
+  const link = `<a href="https://solscan.io/tx/${esc(r.signature)}" target="_blank" rel="noopener">${short(r.signature)}</a>`;
+  if (!r.priced) return `<tr><td>${when}</td><td>${esc(r.sold?.symbol)} → ${esc(r.bought?.symbol)}</td><td>${esc(r.dex)}</td><td colspan="4" class="muted">${esc(r.reason)}</td><td>${link}</td></tr>`;
+  const range = r.insideMinuteRange === false ? `<span class="pill bad">outside minute range</span>` : r.insideMinuteRange ? `<span class="pill good">in range</span>` : "";
+  return `<tr><td>${when}</td><td>${amt(r.sold.amount)} ${esc(r.sold.symbol)} → ${amt(r.bought.amount)} ${esc(r.bought.symbol)}</td><td>${esc(r.dex)}</td>
+    <td class="n">${usd(r.valueGivenUsd)}</td><td class="n">${usd(r.valueGotUsd)}</td>
+    <td class="n ${tone(r.costBps)}">${usd(r.costUsd)} (${bps(r.costBps)})</td>
+    <td>${range} <span class="pill">${r.confidence}</span></td><td>${link}</td></tr>`;
+}
+
+function render(r) {
+  const t = r.totals;
+  $("cards").innerHTML =
+    card("Hidden cost", usd(t.executionCostUsd), `${bps(t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, tone(t.executionCostBps)) +
+    card("Median swap", bps(t.medianCostBps), "cost vs market minute before", tone(t.medianCostBps)) +
+    card("Network fees", usd(t.networkFeesUsd), "paid in SOL, read on-chain") +
+    card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence} low-confidence left out`) +
+    card("Outside range", String(t.fillsOutsideMinuteRange), "fills worse than the minute's high/low");
+  $("source").innerHTML = `<p class="muted" style="font-size:13px;margin:10px 0 0">Swaps from ${r.swapSource === "coingecko" ? "Coingecko wallet trades, confirmed on Solana" : "Solana RPC (transaction parsing)"} · window ${r.windowDays} day(s) · ${esc(r.wallet)}</p>` +
+    (r.sourceNote ? `<div class="note">${esc(r.sourceNote)}</div>` : "");
+  $("findings").innerHTML = r.findings.length ? r.findings.map((f) => `<li>${esc(f)}</li>`).join("") : "<li class='muted'>No swaps found in this window.</li>";
+  groupTable($("byDex"), r.byDex, "DEX");
+  groupTable($("bySize"), r.bySize, "Size");
+  $("swaps").innerHTML = `<tr><th>Time (UTC)</th><th>Swap</th><th>DEX</th><th class="n">Gave</th><th class="n">Got</th><th class="n">Cost</th><th>Check</th><th>Tx</th></tr>` + r.swaps.map(swapRow).join("");
+  $("method").textContent = r.method + " " + r.attribution + ".";
+  $("out").hidden = false;
+}
+
+async function call(url) {
+  $("error").hidden = true; $("loading").hidden = false; $("go").disabled = true;
+  try {
+    const res = await fetch(url);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || res.statusText);
+    return body;
+  } catch (e) {
+    $("error").textContent = e.message; $("error").hidden = false; return null;
+  } finally { $("loading").hidden = true; $("go").disabled = false; }
+}
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const w = $("wallet").value.trim();
+  history.replaceState(null, "", `?wallet=${encodeURIComponent(w)}&days=${$("days").value}`);
+  const r = await call(`/api/report/${encodeURIComponent(w)}?days=${$("days").value}`);
+  if (r) render(r);
+});
+
+$("sigGo").addEventListener("click", async () => {
+  const s = $("sig").value.trim(); if (!s) return;
+  const r = await call(`/api/swap/${encodeURIComponent(s)}`);
+  if (!r) return;
+  if (!r.isSwap) { $("error").textContent = r.reason; $("error").hidden = false; return; }
+  render({ wallet: r.wallet, windowDays: "–", swapSource: "solana-rpc", totals: {
+      executionCostUsd: r.swap.costUsd, executionCostBps: r.swap.costBps, volumeUsd: r.swap.valueGivenUsd, medianCostBps: r.swap.costBps,
+      networkFeesUsd: r.swap.networkFeeUsd, swapsCounted: r.swap.priced ? 1 : 0, swapsFound: 1, lowConfidence: 0, fillsOutsideMinuteRange: r.swap.insideMinuteRange === false ? 1 : 0 },
+    findings: r.swap.priced ? [`This swap cost ${usd(r.swap.costUsd)} (${bps(r.swap.costBps)}) against the market minute before it.`] : [r.swap.reason],
+    byDex: [], bySize: [], swaps: [r.swap], method: "Single swap check.", attribution: r.attribution });
+});
+
+const q = new URLSearchParams(location.search);
+if (q.get("wallet")) { $("wallet").value = q.get("wallet"); if (q.get("days")) $("days").value = q.get("days"); $("f").requestSubmit(); }
+</script>
+</body>
+</html>

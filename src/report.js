@@ -1,0 +1,161 @@
+// Execution-quality math. For each swap:
+//   given  = amount sold   x market price of the sold token   (just before the swap)
+//   got    = amount bought x market price of the bought token (just before the swap)
+//   cost   = given - got   (USD lost to DEX fees, price impact, slippage and MEV, at market prices)
+//   costBps = cost / given x 10,000
+// Network fees are added separately from the on-chain transaction.
+
+import { lookup } from "./reference.js";
+import { symbolOf, WSOL } from "./known.js";
+
+export const CONFIDENCE = { high: 2, medium: 15 }; // max stale minutes for each level
+
+function confidence(a, b) {
+  const worst = Math.max(a.staleMinutes, b.staleMinutes);
+  if (worst <= CONFIDENCE.high) return "high";
+  if (worst <= CONFIDENCE.medium) return "medium";
+  return "low";
+}
+
+const round = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d);
+
+export function priceSwap(swap, candlesByMint, solRef) {
+  const row = {
+    signature: swap.signature,
+    time: swap.time,
+    dex: swap.dex,
+    pool: swap.pool,
+    sold: { ...swap.sold, symbol: symbolOf(swap.sold.mint, swap.sold.symbol) },
+    bought: { ...swap.bought, symbol: symbolOf(swap.bought.mint, swap.bought.symbol) },
+    priced: false,
+  };
+  if (!swap.time || !swap.sold.amount || !swap.bought.amount) return { ...row, reason: "Missing amounts or time." };
+  const a = lookup(candlesByMint.get(swap.sold.mint) ?? [], swap.time);
+  const b = lookup(candlesByMint.get(swap.bought.mint) ?? [], swap.time);
+  if (!a || !b || !a.price || !b.price) {
+    return { ...row, reason: `No Coingecko market price before this swap for ${!a || !a.price ? row.sold.symbol : row.bought.symbol}.` };
+  }
+  const given = swap.sold.amount * a.price;
+  const got = swap.bought.amount * b.price;
+  const cost = given - got;
+  const costBps = given > 0 ? (cost / given) * 10000 : null;
+  // Price the swap actually got for the bought token, in USD, valuing what was given at market.
+  const fillPrice = given / swap.bought.amount;
+  const insideMinuteRange = b.during ? fillPrice >= b.during.low * 0.999 && fillPrice <= b.during.high * 1.001 : null;
+  const feeUsd = swap.feeLamports && solRef ? (swap.feeLamports / 1e9) * solRef : null;
+  return {
+    ...row,
+    priced: true,
+    valueGivenUsd: round(given),
+    valueGotUsd: round(got),
+    costUsd: round(cost),
+    costBps: round(costBps, 1),
+    marketPrice: { sold: a.price, bought: b.price },
+    fillPriceUsd: fillPrice,
+    boughtMinuteRange: b.during ? { low: b.during.low, high: b.during.high } : null,
+    insideMinuteRange,
+    staleMinutes: Math.max(a.staleMinutes, b.staleMinutes),
+    confidence: confidence(a, b),
+    networkFeeUsd: round(feeUsd, 4),
+    networkFeeSol: swap.feeLamports ? swap.feeLamports / 1e9 : null,
+  };
+}
+
+function bucketOf(usd) {
+  if (usd < 100) return "under $100";
+  if (usd < 1000) return "$100 – $1k";
+  if (usd < 10000) return "$1k – $10k";
+  return "$10k+";
+}
+
+function median(xs) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function group(rows, keyFn) {
+  const map = new Map();
+  for (const r of rows) {
+    const k = keyFn(r) ?? "unknown";
+    const g = map.get(k) ?? { key: k, swaps: 0, volumeUsd: 0, costUsd: 0 };
+    g.swaps++;
+    g.volumeUsd += r.valueGivenUsd;
+    g.costUsd += r.costUsd;
+    map.set(k, g);
+  }
+  return [...map.values()]
+    .map((g) => ({ ...g, volumeUsd: round(g.volumeUsd), costUsd: round(g.costUsd), costBps: g.volumeUsd ? round((g.costUsd / g.volumeUsd) * 10000, 1) : null }))
+    .sort((x, y) => y.volumeUsd - x.volumeUsd);
+}
+
+export function summarize(rows, { wallet, windowDays, source }) {
+  const priced = rows.filter((r) => r.priced);
+  const counted = priced.filter((r) => r.confidence !== "low");
+  const volume = counted.reduce((s, r) => s + r.valueGivenUsd, 0);
+  const cost = counted.reduce((s, r) => s + r.costUsd, 0);
+  const fees = priced.reduce((s, r) => s + (r.networkFeeUsd ?? 0), 0);
+  const worst = [...counted].sort((x, y) => y.costUsd - x.costUsd).slice(0, 5);
+  const byDex = group(counted, (r) => r.dex);
+  const bySize = group(counted, (r) => bucketOf(r.valueGivenUsd));
+  const outside = counted.filter((r) => r.insideMinuteRange === false).length;
+  const totals = {
+    swapsFound: rows.length,
+    swapsPriced: priced.length,
+    swapsCounted: counted.length,
+    lowConfidence: priced.length - counted.length,
+    volumeUsd: round(volume),
+    executionCostUsd: round(cost),
+    executionCostBps: volume ? round((cost / volume) * 10000, 1) : null,
+    medianCostBps: round(median(counted.map((r) => r.costBps)), 1),
+    networkFeesUsd: round(fees, 2),
+    fillsOutsideMinuteRange: outside,
+  };
+  return {
+    wallet,
+    windowDays,
+    swapSource: source,
+    totals,
+    findings: findings(totals, byDex, bySize, worst),
+    byDex,
+    bySize,
+    worst,
+    swaps: rows,
+  };
+}
+
+const usd = (v) => `$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+const bps = (v) => `${v.toFixed(0)} bps (${(v / 100).toFixed(2)}%)`;
+
+export function findings(t, byDex, bySize, worst) {
+  const out = [];
+  if (!t.swapsCounted) {
+    out.push("No swaps could be priced with enough confidence in this window.");
+    return out;
+  }
+  out.push(
+    `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet gave up ${usd(t.executionCostUsd)} to fees, price impact and slippage: ${bps(t.executionCostBps)} of volume, before ${usd(t.networkFeesUsd)} in network fees.`,
+  );
+  const dexes = byDex.filter((d) => d.swaps >= 2 && d.costBps !== null);
+  if (dexes.length >= 2) {
+    const best = [...dexes].sort((a, b) => a.costBps - b.costBps)[0];
+    const worstDex = [...dexes].sort((a, b) => b.costBps - a.costBps)[0];
+    if (worstDex.costBps - best.costBps >= 20)
+      out.push(`Fills on ${worstDex.key} cost ${bps(worstDex.costBps)}, against ${bps(best.costBps)} on ${best.key}.`);
+  }
+  const small = bySize.find((b) => b.key === "under $100");
+  if (small && small.swaps >= 2 && t.executionCostBps !== null && small.costBps > t.executionCostBps * 1.5)
+    out.push(`Small swaps (under $100) cost ${bps(small.costBps)}: fixed fees weigh more on small trades.`);
+  const bad = worst.filter((r) => r.costBps >= 200);
+  if (bad.length)
+    out.push(
+      `${bad.length} swap${bad.length > 1 ? "s" : ""} lost 2% or more. The worst: ${bad[0].sold.symbol} → ${bad[0].bought.symbol}, ${usd(bad[0].costUsd)} (${bps(bad[0].costBps)}).`,
+    );
+  if (t.fillsOutsideMinuteRange)
+    out.push(`${t.fillsOutsideMinuteRange} fill${t.fillsOutsideMinuteRange > 1 ? "s were" : " was"} outside the token's high–low range for that minute: a sign of a stale quote or a sandwich.`);
+  if (t.lowConfidence) out.push(`${t.lowConfidence} swap${t.lowConfidence > 1 ? "s" : ""} in thinly traded tokens had no recent market price and are left out of the totals.`);
+  return out;
+}
+
+export { WSOL };

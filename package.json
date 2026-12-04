@@ -1,0 +1,20 @@
+{
+  "name": "solana-fill-check",
+  "version": "0.1.0",
+  "description": "Execution-quality report for Solana swaps: compares every fill a wallet got with the market price at that minute, using Coingecko onchain data and Solana RPC.",
+  "main": "src/server.js",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "report": "node scripts/fill-report.js"
+  },
+  "dependencies": {
+    "express": "4.22.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
