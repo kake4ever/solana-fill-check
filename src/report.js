@@ -182,7 +182,7 @@ export function findings(t, byDex, bySize, worst) {
     out.push(
       `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet filled ${usd(t.executionCostUsd)} better than the market price a minute before (${bps(-t.executionCostBps)} of volume): it tends to trade against moves, as market makers and arbitrage bots do. Network fees: ${usd(t.networkFeesUsd)}.`,
     );
-  if (t.outsidePoolCostUsd !== null && t.outsidePoolCostUsd >= 0.01) {
+  if (t.outsidePoolCostUsd !== null && t.outsidePoolCostUsd > Math.max(0.01, (t.volumeUsd ?? 0) * 0.0005)) {
     out.push(
       `${usd(t.outsidePoolCostUsd)} never reached the pool across ${t.swapsWithPoolSplit} swap${t.swapsWithPoolSplit > 1 ? "s" : ""}: it was taken on the way, by a trading bot, app fee or tip, on top of the pool's own price.`,
     );
