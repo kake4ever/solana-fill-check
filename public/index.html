@@ -85,7 +85,13 @@ footer a,td a{color:var(--accent)}
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const usd = (n) => n == null ? "–" : (Math.abs(n) >= 1000 ? "$" + Math.round(n).toLocaleString() : (Math.abs(n) > 0 && Math.abs(n) < 0.01) ? "$" + n.toPrecision(2) : "$" + n.toFixed(2));
+const usd = (n) => {
+  if (n == null) return "–";
+  const a = Math.abs(n), sign = n < 0 ? "−" : "";
+  if (a >= 1000) return sign + "$" + Math.round(a).toLocaleString();
+  if (a > 0 && a < 0.01) return sign + "$" + a.toPrecision(2);
+  return sign + "$" + a.toFixed(2);
+};
 const bps = (n) => n == null ? "–" : (n / 100).toFixed(2) + "%";
 const tone = (b) => b == null ? "muted" : b >= 200 ? "bad" : b >= 50 ? "warn" : "good";
 const short = (s) => s ? s.slice(0, 4) + "…" + s.slice(-4) : "";
@@ -116,12 +122,14 @@ function swapRow(r) {
 function render(r) {
   const t = r.totals;
   $("cards").innerHTML =
-    card("Hidden cost", usd(t.executionCostUsd), `${bps(t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, tone(t.executionCostBps)) +
+    (t.executionCostUsd < 0
+      ? card("Better than market", usd(-t.executionCostUsd), `${bps(-t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, "good")
+      : card("Hidden cost", usd(t.executionCostUsd), `${bps(t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, tone(t.executionCostBps))) +
     card("Median swap", bps(t.medianCostBps), "cost vs market minute before", tone(t.medianCostBps)) +
     (t.outsidePoolCostUsd != null ? card("Outside the pool", usd(t.outsidePoolCostUsd), "bot, app or tip fees: gap between your wallet and the pool trade", t.outsidePoolCostUsd > 0.01 ? "warn" : "") : "") +
     card("Network fees", usd(t.networkFeesUsd), "paid in SOL, read on-chain") +
     card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence} low-confidence left out`) +
-    card("Outside range", String(t.fillsOutsideMinuteRange), "fills worse than the minute's high/low");
+    card("Outside range", String(t.fillsOutsideMinuteRange), "fills more than 1% past the minute's high/low", t.fillsOutsideMinuteRange ? "warn" : "");
   $("source").innerHTML = `<p class="muted" style="font-size:13px;margin:10px 0 0">Swaps from ${r.swapSource === "coingecko" ? "Coingecko wallet trades, confirmed on Solana" : "Solana RPC (transaction parsing)"} · window ${r.windowDays} day(s) · ${esc(r.wallet)}</p>` +
     (r.sourceNote ? `<div class="note">${esc(r.sourceNote)}</div>` : "");
   $("findings").innerHTML = r.findings.length ? r.findings.map((f) => `<li>${esc(f)}</li>`).join("") : "<li class='muted'>No swaps found in this window.</li>";

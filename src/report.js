@@ -150,7 +150,7 @@ const usd = (v) => {
   if (a > 0 && a < 0.01) return `$${a.toPrecision(2)}`;
   return `$${a.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
 };
-const bps = (v) => `${v.toFixed(0)} bps (${(v / 100).toFixed(2)}%)`;
+const bps = (v) => `${(v / 100).toFixed(2)}%`;
 
 export function findings(t, byDex, bySize, worst) {
   const out = [];
@@ -177,10 +177,10 @@ export function findings(t, byDex, bySize, worst) {
     const best = [...dexes].sort((a, b) => a.costBps - b.costBps)[0];
     const worstDex = [...dexes].sort((a, b) => b.costBps - a.costBps)[0];
     if (worstDex.costBps - best.costBps >= 20)
-      out.push(`Fills on ${worstDex.key} cost ${bps(worstDex.costBps)}, against ${bps(best.costBps)} on ${best.key}.`);
+      out.push(`Fills on ${worstDex.key} cost ${bps(worstDex.costBps)} of volume, against ${bps(best.costBps)} on ${best.key}.`);
   }
   const small = bySize.find((b) => b.key === "under $100");
-  if (small && small.swaps >= 2 && t.executionCostBps !== null && small.costBps > t.executionCostBps * 1.5)
+  if (small && small.swaps >= 2 && small.swaps < t.swapsCounted && t.executionCostBps > 0 && small.costBps > t.executionCostBps * 1.5)
     out.push(`Small swaps (under $100) cost ${bps(small.costBps)}: fixed fees weigh more on small trades.`);
   const bad = worst.filter((r) => r.costBps >= 200);
   if (bad.length)
