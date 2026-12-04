@@ -43,6 +43,10 @@ export function priceSwap(swap, candlesByMint, solRef) {
   const fillPrice = given / swap.bought.amount;
   const insideMinuteRange = b.during ? fillPrice >= b.during.low * 0.999 && fillPrice <= b.during.high * 1.001 : null;
   const feeUsd = swap.feeLamports && solRef ? (swap.feeLamports / 1e9) * solRef : null;
+  // Fees taken outside the pool: the wallet gave more, or got less, than the pool trade shows.
+  const outside = swap.poolAmounts
+    ? (swap.sold.amount - swap.poolAmounts.sold) * a.price + (swap.poolAmounts.bought - swap.bought.amount) * b.price
+    : null;
   return {
     ...row,
     priced: true,
@@ -51,11 +55,18 @@ export function priceSwap(swap, candlesByMint, solRef) {
     costUsd: round(cost),
     costBps: round(costBps, 1),
     marketPrice: { sold: a.price, bought: b.price },
+    reference: {
+      sold: { candleTime: a.candleTime, staleMinutes: a.staleMinutes },
+      bought: { candleTime: b.candleTime, staleMinutes: b.staleMinutes },
+    },
     fillPriceUsd: fillPrice,
     boughtMinuteRange: b.during ? { low: b.during.low, high: b.during.high } : null,
     insideMinuteRange,
     staleMinutes: Math.max(a.staleMinutes, b.staleMinutes),
     confidence: confidence(a, b),
+    outsidePoolCostUsd: round(outside),
+    poolAmounts: swap.poolAmounts ?? null,
+    route: swap.dexRoute ?? null,
     networkFeeUsd: round(feeUsd, 4),
     networkFeeSol: swap.feeLamports ? swap.feeLamports / 1e9 : null,
   };
@@ -96,6 +107,8 @@ export function summarize(rows, { wallet, windowDays, source }) {
   const volume = counted.reduce((s, r) => s + r.valueGivenUsd, 0);
   const cost = counted.reduce((s, r) => s + r.costUsd, 0);
   const fees = priced.reduce((s, r) => s + (r.networkFeeUsd ?? 0), 0);
+  const withPool = counted.filter((r) => r.outsidePoolCostUsd !== null && r.outsidePoolCostUsd !== undefined);
+  const outsidePool = withPool.reduce((s, r) => s + r.outsidePoolCostUsd, 0);
   const worst = [...counted].sort((x, y) => y.costUsd - x.costUsd).slice(0, 5);
   const byDex = group(counted, (r) => r.dex);
   const bySize = group(counted, (r) => bucketOf(r.valueGivenUsd));
@@ -111,6 +124,8 @@ export function summarize(rows, { wallet, windowDays, source }) {
     medianCostBps: round(median(counted.map((r) => r.costBps)), 1),
     networkFeesUsd: round(fees, 2),
     fillsOutsideMinuteRange: outside,
+    outsidePoolCostUsd: withPool.length ? round(outsidePool) : null,
+    swapsWithPoolSplit: withPool.length,
   };
   return {
     wallet,
@@ -137,6 +152,12 @@ export function findings(t, byDex, bySize, worst) {
   out.push(
     `Across ${t.swapsCounted} swaps worth ${usd(t.volumeUsd)}, this wallet gave up ${usd(t.executionCostUsd)} to fees, price impact and slippage: ${bps(t.executionCostBps)} of volume, before ${usd(t.networkFeesUsd)} in network fees.`,
   );
+  if (t.outsidePoolCostUsd !== null && t.outsidePoolCostUsd >= 0.01 && t.executionCostUsd > 0) {
+    const share = Math.min(100, Math.round((t.outsidePoolCostUsd / t.executionCostUsd) * 100));
+    out.push(
+      `${usd(t.outsidePoolCostUsd)} of that (${share}%) never reached the pool: it was taken on the way, by a trading bot, app fee or tip, on top of the pool's own price.`,
+    );
+  }
   const dexes = byDex.filter((d) => d.swaps >= 2 && d.costBps !== null);
   if (dexes.length >= 2) {
     const best = [...dexes].sort((a, b) => a.costBps - b.costBps)[0];

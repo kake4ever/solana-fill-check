@@ -25,3 +25,14 @@ export const SIGNATURE_RE = new RegExp(`^${B58}{64,90}$`);
 export function symbolOf(mint, fallback) {
   return SYMBOLS[mint] ?? fallback ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
 }
+
+// Coingecko pool_dex ids to readable names.
+const DEX_NAMES = {
+  pumpswap: "PumpSwap", "pump-fun": "Pump.fun", raydium: "Raydium", "raydium-clmm": "Raydium CLMM", "raydium-cp": "Raydium CPMM",
+  "raydium-launchlab": "Raydium LaunchLab", orca: "Orca", meteora: "Meteora", "meteora-dlmm": "Meteora DLMM", "meteora-damm-v2": "Meteora DAMM v2",
+  "meteora-dbc": "Meteora DBC", lifinity: "Lifinity", phoenix: "Phoenix", "solfi": "SolFi", "byreal": "Byreal",
+};
+export function dexName(id) {
+  if (!id) return null;
+  return DEX_NAMES[id] ?? id.split(/[-_]/).map((w) => (w.length <= 4 && /\d/.test(w) ? w : w[0].toUpperCase() + w.slice(1))).join(" ");
+}

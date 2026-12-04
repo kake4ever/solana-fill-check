@@ -39,10 +39,15 @@ function needsFor(swaps) {
 }
 
 async function priceAll(swaps, cg) {
-  const { candles, errors } = await loadCandles(cg, needsFor(swaps));
+  const { candles, errors, symbols = new Map() } = await loadCandles(cg, needsFor(swaps));
   const rows = swaps.map((s) => {
     const sol = s.time ? lookup(candles.get(WSOL) ?? [], s.time) : null;
-    return priceSwap(s, candles, sol?.price ?? null);
+    const named = {
+      ...s,
+      sold: { ...s.sold, symbol: s.sold.symbol ?? symbols.get(s.sold.mint) },
+      bought: { ...s.bought, symbol: s.bought.symbol ?? symbols.get(s.bought.mint) },
+    };
+    return priceSwap(named, candles, sol?.price ?? null);
   });
   return { rows, candleErrors: Object.fromEntries(errors) };
 }
@@ -53,6 +58,7 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
   let swaps = [];
   let source = "coingecko";
   let sourceNote = null;
+  let rpcMisses = 0;
   try {
     swaps = (await cg.walletTrades(wallet, { fromSec, toSec, max })).filter((s) => !s.anomalous && s.time >= fromSec);
   } catch (err) {
@@ -62,11 +68,29 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
     source = "solana-rpc";
     swaps = await swapsFromRpc(rpc, wallet, { sinceSec: fromSec, max });
   } else if (rpc) {
-    // Confirm each swap on-chain and add its network fee.
-    const txs = await mapLimit(swaps, 4, (s) => (s.signature ? rpc.getTransaction(s.signature) : null));
+    // Confirm each swap on-chain. Where the wallet's own balance changes show the same trade,
+    // use them: they include fees taken outside the pool (trading bots, apps, tips), which the
+    // pool-level trade does not show. Coingecko's pool amounts are kept for the split.
+    const txs = await mapLimit(swaps, 3, (s) => (s.signature ? rpc.getTransaction(s.signature) : null));
     swaps = swaps.map((s, i) => {
-      const f = feeFromTransaction(txs[i]);
-      return f ? { ...s, feeLamports: f.feeLamports, onchainOk: f.ok } : s;
+      const tx = txs[i];
+      if (!tx) {
+        rpcMisses++;
+        return s;
+      }
+      const f = feeFromTransaction(tx);
+      const oc = swapFromTransaction(tx, wallet, s.signature);
+      const base = { ...s, onchainOk: f.ok, feeLamports: oc ? oc.feeLamports : f.feeLamports };
+      if (oc && oc.sold.mint === s.sold.mint && oc.bought.mint === s.bought.mint) {
+        return {
+          ...base,
+          poolAmounts: { sold: s.sold.amount, bought: s.bought.amount },
+          sold: { ...s.sold, amount: oc.sold.amount },
+          bought: { ...s.bought, amount: oc.bought.amount },
+          dexRoute: oc.dex,
+        };
+      }
+      return base;
     });
   }
   const { rows, candleErrors } = await priceAll(swaps, cg);
@@ -75,8 +99,9 @@ export async function buildReport(wallet, { days = 7, max = 60 } = {}, { cg, rpc
     ...report,
     sourceNote,
     candleErrors,
+    rpcMisses,
     method:
-      "Market price = close of the last Coingecko 1-minute candle before the swap's minute, from each token's most liquid pool. Cost = value given minus value received at those prices. Swaps whose reference is more than 15 minutes old are left out of the totals.",
+      "Market price = close of the last Coingecko 1-minute candle before the swap's minute, from each token's most liquid pool. Cost = value the wallet gave minus value it received at those prices, using the wallet's on-chain balance changes (token-account rent excluded, since it is refundable). The part taken outside the pool (bot, app or tip fees) is the gap between the wallet's amounts and Coingecko's pool-level trade. Swaps whose reference is more than 15 minutes old are left out of the totals.",
     attribution: ATTRIBUTION,
     generatedAt: new Date(now).toISOString(),
   };

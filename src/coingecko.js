@@ -3,6 +3,8 @@
 // - token OHLCV (minute): the market price of each token just before each swap
 // Every screen and response that shows this data carries the attribution below.
 
+import { dexName } from "./known.js";
+
 export const ATTRIBUTION = "Data by Coingecko API";
 
 const num = (v) => {
@@ -79,7 +81,7 @@ export function normalizeWalletTrade(row) {
     signature: a.tx_hash ?? null,
     time,
     pool: a.pool_address ?? null,
-    dex: a.pool_dex ?? null,
+    dex: dexName(a.pool_dex),
     kind: a.kind ?? null,
     signer: a.tx_from_address ?? null,
     sold: { mint: a.from_token_address, amount: soldAmount },

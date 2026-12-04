@@ -45,5 +45,19 @@ test("normalizeWalletTrade maps Coingecko fields", () => {
   assert.equal(n.sold.mint, USDC);
   assert.equal(n.sold.amount, 50);
   assert.equal(n.bought.amount, 2e6);
-  assert.equal(n.dex, "raydium");
+  assert.equal(n.dex, "Raydium");
+});
+
+test("ownerDeltas adds back rent for a token account opened in the swap", async () => {
+  const { ownerDeltas } = await import("../src/swaps.js");
+  const tx = solToUsdcTx({ solSpent: 1.00203928, usdcGot: 59.4 });
+  // USDC account is new: no pre balance, rent sits in its lamports
+  tx.meta.preTokenBalances = [];
+  tx.meta.postTokenBalances = [{ accountIndex: 1, mint: USDC, owner: WALLET, uiTokenAmount: { uiAmountString: "59.4", amount: "59400000" } }];
+  tx.meta.preBalances = [5e9, 0];
+  tx.meta.postBalances = [5e9 - 1002039280 - 10000, 2039280];
+  const { deltas, rentLamports } = ownerDeltas(tx, WALLET);
+  assert.equal(rentLamports, 2039280);
+  assert.ok(Math.abs(deltas.get(WSOL) + 1) < 1e-9);
+  assert.ok(Math.abs(deltas.get(USDC) - 59.4) < 1e-9);
 });

@@ -41,6 +41,7 @@ export function lookup(candles, t) {
 export async function loadCandles(cg, needs, { concurrency = 4 } = {}) {
   const out = new Map();
   const errors = new Map();
+  const symbols = new Map();
   const mints = [...needs.keys()];
   let i = 0;
   async function worker() {
@@ -53,7 +54,8 @@ export async function loadCandles(cg, needs, { concurrency = 4 } = {}) {
       let before = minuteOf(newest) + MINUTE;
       try {
         for (let w = 0; w < MAX_WINDOWS_PER_TOKEN; w++) {
-          const { candles: batch } = await cg.tokenMinuteCandles(mint, { beforeSec: before });
+          const { candles: batch, base } = await cg.tokenMinuteCandles(mint, { beforeSec: before });
+          if (base?.symbol && !symbols.has(mint)) symbols.set(mint, base.symbol);
           if (!batch.length) break;
           candles = batch.concat(candles);
           // Need a candle strictly before the oldest swap's minute.
@@ -73,5 +75,5 @@ export async function loadCandles(cg, needs, { concurrency = 4 } = {}) {
     }
   }
   await Promise.all(Array.from({ length: concurrency }, worker));
-  return { candles: out, errors };
+  return { candles: out, errors, symbols };
 }

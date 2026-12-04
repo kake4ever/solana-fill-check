@@ -24,8 +24,10 @@ test("buildReport prices Coingecko wallet trades and adds on-chain fees", async 
   const r = await buildReport(WALLET, { days: 7 }, { cg: fakeCg({ trades, candles }), rpc: fakeRpc(), now: (T0 + 3600) * 1000 });
   assert.equal(r.swapSource, "coingecko");
   assert.equal(r.totals.swapsCounted, 2);
-  // t1: 60 given, 59.7 got -> 0.30; t2: 100 given, 96 got -> 4.00
-  assert.equal(r.totals.executionCostUsd, 4.3);
+  // t1: pool says 59.7 USDC but the wallet's on-chain balance got 59.4 -> cost 0.60, 0.30 of it outside the pool
+  // t2: 100 given, 96 got -> 4.00 (on-chain tx is a different swap, so Coingecko amounts stay)
+  assert.equal(r.totals.executionCostUsd, 4.6);
+  assert.equal(r.totals.outsidePoolCostUsd, 0.3);
   assert.equal(r.totals.volumeUsd, 160);
   assert.equal(r.worst[0].signature, "t2");
   assert.equal(r.swaps[0].networkFeeSol, 0.000005);
@@ -71,4 +73,19 @@ test("server validates input and serves reports", async () => {
   } finally {
     srv.close();
   }
+});
+
+test("buildReport uses the wallet's on-chain amounts and splits fees taken outside the pool", async () => {
+  // Coingecko pool trade: 1 SOL -> 60 USDC. On-chain the wallet only received 59.4 (bot fee 0.6).
+  const t = [cgTrade({ sig: "b1", time: T0 + 5, fromMint: WSOL, fromAmt: 1, toMint: USDC, toAmt: 60, dex: "pumpswap" })].map(normalizeWalletTrade);
+  const r = await buildReport(WALLET, { days: 7 }, {
+    cg: fakeCg({ trades: t, candles }),
+    rpc: fakeRpc({ b1: solToUsdcTx({ time: T0 + 5, usdcGot: 59.4 }) }),
+    now: (T0 + 3600) * 1000,
+  });
+  assert.equal(r.swaps[0].dex, "PumpSwap");
+  assert.equal(r.swaps[0].costUsd, 0.6);
+  assert.equal(r.swaps[0].outsidePoolCostUsd, 0.6);
+  assert.equal(r.totals.outsidePoolCostUsd, 0.6);
+  assert.ok(r.findings.some((f) => f.includes("never reached the pool")));
 });

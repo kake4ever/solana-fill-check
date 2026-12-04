@@ -107,9 +107,9 @@ function swapRow(r) {
   const link = `<a href="https://solscan.io/tx/${esc(r.signature)}" target="_blank" rel="noopener">${short(r.signature)}</a>`;
   if (!r.priced) return `<tr><td>${when}</td><td>${esc(r.sold?.symbol)} → ${esc(r.bought?.symbol)}</td><td>${esc(r.dex)}</td><td colspan="4" class="muted">${esc(r.reason)}</td><td>${link}</td></tr>`;
   const range = r.insideMinuteRange === false ? `<span class="pill bad">outside minute range</span>` : r.insideMinuteRange ? `<span class="pill good">in range</span>` : "";
-  return `<tr><td>${when}</td><td>${amt(r.sold.amount)} ${esc(r.sold.symbol)} → ${amt(r.bought.amount)} ${esc(r.bought.symbol)}</td><td>${esc(r.dex)}</td>
+  return `<tr><td>${when}</td><td>${amt(r.sold.amount)} ${esc(r.sold.symbol)} → ${amt(r.bought.amount)} ${esc(r.bought.symbol)}</td><td>${esc(r.dex)}${r.route && r.route !== r.dex ? `<div class="muted" style="font-size:12px">${esc(r.route)}</div>` : ""}</td>
     <td class="n">${usd(r.valueGivenUsd)}</td><td class="n">${usd(r.valueGotUsd)}</td>
-    <td class="n ${tone(r.costBps)}">${usd(r.costUsd)} (${bps(r.costBps)})</td>
+    <td class="n ${tone(r.costBps)}">${usd(r.costUsd)} (${bps(r.costBps)})${r.outsidePoolCostUsd > 0.005 ? `<div class="muted" style="font-size:12px">${usd(r.outsidePoolCostUsd)} outside pool</div>` : ""}</td>
     <td>${range} <span class="pill">${r.confidence}</span></td><td>${link}</td></tr>`;
 }
 
@@ -118,6 +118,7 @@ function render(r) {
   $("cards").innerHTML =
     card("Hidden cost", usd(t.executionCostUsd), `${bps(t.executionCostBps)} of ${usd(t.volumeUsd)} traded`, tone(t.executionCostBps)) +
     card("Median swap", bps(t.medianCostBps), "cost vs market minute before", tone(t.medianCostBps)) +
+    (t.outsidePoolCostUsd != null ? card("Outside the pool", usd(t.outsidePoolCostUsd), "bot, app or tip fees: gap between your wallet and the pool trade", t.outsidePoolCostUsd > 0.01 ? "warn" : "") : "") +
     card("Network fees", usd(t.networkFeesUsd), "paid in SOL, read on-chain") +
     card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence} low-confidence left out`) +
     card("Outside range", String(t.fillsOutsideMinuteRange), "fills worse than the minute's high/low");
