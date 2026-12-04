@@ -196,7 +196,7 @@ export function findings(t, byDex, bySize, worst) {
       `${bad.length} swap${bad.length > 1 ? "s" : ""} lost 2% or more. The worst: ${bad[0].sold.symbol} → ${bad[0].bought.symbol}, ${usd(bad[0].costUsd)} (${bps(bad[0].costBps)}).`,
     );
   if (t.fillsOutsideMinuteRange)
-    out.push(`${t.fillsOutsideMinuteRange} fill${t.fillsOutsideMinuteRange > 1 ? "s were" : " was"} more than 1% past the token's high–low range for that minute: a sign of a stale quote or a sandwich.`);
+    out.push(`${t.fillsOutsideMinuteRange} fill${t.fillsOutsideMinuteRange > 1 ? "s were" : " was"} more than 1% past the high–low range of the token's main pool for that minute: a sign of a stale quote, a thin pool or a sandwich.`);
   if (t.volatileMinutes)
     out.push(
       `${t.volatileMinutes} swap${t.volatileMinutes > 1 ? "s" : ""} happened in a minute when the token's price swung more than 10%: the move can't be told apart from the cost of the fill, so ${t.volatileMinutes > 1 ? "they are" : "it is"} listed but not in the totals.`,

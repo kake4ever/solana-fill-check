@@ -19,7 +19,7 @@ button{background:var(--accent);color:#04111f;border:0;font-weight:600;cursor:po
 button:disabled{opacity:.6;cursor:wait}
 .examples{margin-top:8px;color:var(--muted);font-size:13px}
 .examples a{color:var(--accent);cursor:pointer;margin-right:10px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:20px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .card .k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 .card .v{font-size:24px;font-weight:700;margin-top:2px}
@@ -129,7 +129,7 @@ function render(r) {
     (t.outsidePoolCostUsd != null ? card("Outside the pool", usd(t.outsidePoolCostUsd), "bot, app or tip fees: gap between your wallet and the pool trade", t.outsidePoolCostUsd > 0.01 ? "warn" : "") : "") +
     card("Network fees", usd(t.networkFeesUsd), "paid in SOL, read on-chain") +
     card("Swaps", `${t.swapsCounted} / ${t.swapsFound}`, `counted / found · ${t.lowConfidence + (t.volatileMinutes || 0)} left out (no recent price or volatile minute)`) +
-    card("Outside range", String(t.fillsOutsideMinuteRange), "fills more than 1% past the minute's high/low", t.fillsOutsideMinuteRange ? "warn" : "");
+    card("Outside range", String(t.fillsOutsideMinuteRange), "past the minute's high/low by 1%+", t.fillsOutsideMinuteRange ? "warn" : "");
   $("source").innerHTML = `<p class="muted" style="font-size:13px;margin:10px 0 0">Swaps from ${r.swapSource === "coingecko" ? "Coingecko wallet trades, confirmed on Solana" : "Solana RPC (transaction parsing)"} · window ${r.windowDays} day(s) · ${esc(r.wallet)}</p>` +
     (r.sourceNote ? `<div class="note">${esc(r.sourceNote)}</div>` : "") +
     (r.rpcMisses ? `<div class="note">${r.rpcMisses} swap(s) could not be read on Solana just now (public RPC busy), so they use Coingecko's pool amounts and have no on-chain fee split.</div>` : "");
