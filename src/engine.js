@@ -126,6 +126,21 @@ export async function checkSwap(signature, { cg, rpc }) {
   const payer = typeof keys[0] === "string" ? keys[0] : keys[0]?.pubkey;
   const swap = swapFromTransaction(tx, payer, signature);
   if (!swap) return { found: true, isSwap: false, signature, wallet: payer, reason: "Not a one-for-one swap by the fee payer (or it failed)." };
-  const { rows } = await priceAll([swap], cg);
+  // Look up Coingecko's pool-level record of the same trade, to split off fees taken outside the pool.
+  let priced = swap;
+  if (swap.time) {
+    try {
+      const trades = await cg.walletTrades(payer, { fromSec: swap.time - 600, toSec: swap.time + 600, max: 300 });
+      const legs = trades.filter((t) => t.signature === signature);
+      const leg = legs.length === 1 ? legs[0] : null;
+      const close = (a, b) => a > 0 && b > 0 && Math.abs(a / b - 1) <= 0.1;
+      if (leg && leg.sold.mint === swap.sold.mint && leg.bought.mint === swap.bought.mint && close(leg.sold.amount, swap.sold.amount) && close(leg.bought.amount, swap.bought.amount)) {
+        priced = { ...swap, pool: leg.pool, poolAmounts: { sold: leg.sold.amount, bought: leg.bought.amount }, dexRoute: swap.dex, dex: leg.dex ?? swap.dex };
+      }
+    } catch {
+      // Without Coingecko's pool record the swap is still priced; it just has no outside-pool split.
+    }
+  }
+  const { rows } = await priceAll([priced], cg);
   return { found: true, isSwap: true, wallet: payer, swap: rows[0], attribution: ATTRIBUTION };
 }

@@ -168,8 +168,13 @@ $("sigGo").addEventListener("click", async () => {
   if (!r.isSwap) { $("error").textContent = r.reason; $("error").hidden = false; return; }
   render({ wallet: r.wallet, windowDays: "–", swapSource: "solana-rpc", totals: {
       executionCostUsd: r.swap.costUsd, executionCostBps: r.swap.costBps, volumeUsd: r.swap.valueGivenUsd, medianCostBps: r.swap.costBps,
-      networkFeesUsd: r.swap.networkFeeUsd, swapsCounted: r.swap.priced ? 1 : 0, swapsFound: 1, lowConfidence: 0, fillsOutsideMinuteRange: r.swap.insideMinuteRange === false ? 1 : 0 },
-    findings: r.swap.priced ? [`This swap cost ${usd(r.swap.costUsd)} (${bps(r.swap.costBps)}) against the market minute before it.`] : [r.swap.reason],
+      networkFeesUsd: r.swap.networkFeeUsd, swapsCounted: r.swap.priced ? 1 : 0, swapsFound: 1, lowConfidence: 0, fillsOutsideMinuteRange: r.swap.insideMinuteRange === false ? 1 : 0,
+      outsidePoolCostUsd: r.swap.outsidePoolCostUsd ?? null },
+    findings: !r.swap.priced ? [r.swap.reason] : [
+      `This swap cost ${usd(r.swap.costUsd)} (${bps(r.swap.costBps)}) against the market minute before it.`,
+      ...(r.swap.outsidePoolCostUsd != null ? [`${usd(r.swap.outsidePoolCostUsd)} of it never reached the ${r.swap.dex} pool: Coingecko's record of the pool trade shows ${r.swap.poolAmounts.bought.toPrecision(6)} ${r.swap.bought.symbol} out, the wallet received ${r.swap.bought.amount.toPrecision(6)}.`] : []),
+      ...(r.swap.route ? [`Route on Solana: ${r.swap.route}.`] : []),
+    ],
     byDex: [], bySize: [], swaps: [r.swap], method: "Single swap check.", attribution: r.attribution });
 });
 

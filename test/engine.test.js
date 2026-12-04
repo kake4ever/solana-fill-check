@@ -116,3 +116,10 @@ test("multi-leg transactions keep Coingecko's pool amounts", async () => {
   assert.equal(r.swaps[0].outsidePoolCostUsd, null);
   assert.equal(r.swaps[0].costUsd, 0);
 });
+
+test("checkSwap splits fees outside the pool using Coingecko's record of the same trade", async () => {
+  const t = [cgTrade({ sig: "one", time: T0 + 5, fromMint: WSOL, fromAmt: 1, toMint: USDC, toAmt: 60, dex: "pumpswap" })].map(normalizeWalletTrade);
+  const out = await checkSwap("one", { cg: fakeCg({ trades: t, candles }), rpc: fakeRpc({ one: solToUsdcTx({ time: T0 + 5, usdcGot: 59.4 }) }) });
+  assert.equal(out.swap.outsidePoolCostUsd, 0.6);
+  assert.equal(out.swap.dex, "PumpSwap");
+});
