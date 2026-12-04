@@ -6,10 +6,10 @@ It is read-only: it never connects a wallet or signs anything.
 
 Built for the Coingecko API × Superteam **Long Tail** hackathon (Trading & Financial Markets track). All code in this repository was written during the hackathon, starting 4 Dec 2026.
 
-- Live demo: LIVE_URL
-- Demo video: VIDEO_URL
+- Live demo: https://solana-fill-check.onrender.com (free hosting: the first load after a quiet spell takes ~30 seconds)
+- Demo video: VIDEO_URL (2:19)
 
-![Wallet report](docs/screenshot-report.png)
+![A memecoin trader's last 7 days: 4.69% lost to execution, $17.67 of it taken outside the pool](docs/screenshot-report.png)
 
 ## What it answers
 
@@ -60,7 +60,7 @@ A list of RPC URLs falls back node by node when a public node refuses a method.
 
 | | |
 |---|---|
-| ![Findings and by-DEX breakdown](docs/screenshot-findings.png) | ![Every swap with range check](docs/screenshot-swaps.png) |
+| ![Every swap: cost, the part taken outside the pool, range check](docs/screenshot-swaps.png) | ![One swap by signature: the pool filled at market, 1.44% was taken on the way](docs/screenshot-swap-check.png) |
 
 ## Run it
 
@@ -68,7 +68,7 @@ Requires Node 20+ and a Coingecko key on the Analyst plan or higher (wallet trad
 
 ```bash
 npm ci
-npm test                 # offline tests with fake Coingecko and fake RPC
+npm test                 # 20 offline tests with fake Coingecko and fake RPC
 cp .env.example .env     # add COINGECKO_API_KEY
 npm start                # open http://localhost:4022
 ```
